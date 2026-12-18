@@ -1,61 +1,63 @@
-# 03. 階段二：Railway 自架 n8n ＋ Claude Desktop MCP ＋ 手機 Muse 串接
+# 03. 自架 n8n ＋ Claude Desktop MCP 串接（Phase 2 以後）
 
-本指南說明如何把 **n8n** 放到雲端 24 小時穩定運作，並串接 **電腦版 Claude Desktop（工程師模式：改流程、修 Bug）** 與 **手機版 Meta Muse（遙控器模式：查狀態、觸發流程）**。
+> [!IMPORTANT]
+> **達到 Phase 1.5 門檻之前不需要做這份文件的內容。** 前期用 Meta Business Suite 與 Threads 內建排程手動發文就夠了。
+> 門檻見 [01. 路線圖](./01-roadmap-and-architecture.md)。
+
+本文件說明如何架設 n8n 自動化中樞，並讓電腦上的 Claude Desktop 透過 MCP 協助新增、修改、除錯 n8n 流程。
 
 ---
 
-## 一、在 Railway 一鍵部署自架 n8n
+## 一、先在本機試跑 n8n
 
-> ⚠️ **2026 平台提醒**：勿使用已公告於 2026 年底停止營運的 Zeabur；本計畫採用 **Railway**（穩定、自帶 HTTPS、按量計費）。
+雲端主機要付月費，先在自己電腦確認流程可行再上雲。
+
+- [ ] 安裝 Node.js（LTS 版），執行 `npx n8n` 啟動，瀏覽器開 `http://localhost:5678`。
+- [ ] 建立第一個測試流程（例如：手動觸發 → 寫一列到 Google Sheets）。
+- [ ] 確認要做的流程都能在本機跑通，再進入第二節。
+
+> [!NOTE]
+> 本機 n8n 沒有公開 HTTPS 網址，所以**無法接收 Meta Webhook**（Phase 3 的留言自動私訊需要雲端版）。Phase 2 的排程發文在本機就能測試。
+
+---
+
+## 二、部署到 Railway
+
+> [!WARNING]
+> 原企劃提到「Zeabur 已公告 2026 年底停運」，此說法 ⚠️ **待查證**。本計畫採用 Railway，不依賴 Zeabur。
+> Railway 方案與價格請以 [Railway 官網](https://railway.com/pricing) 當下公告為準。
 
 ### 部署步驟
-- [ ] 註冊並登入 [Railway](https://railway.com/)（可使用 GitHub 帳號登入）。
-- [ ] 點選 **New Project** → **Deploy a Template**，搜尋官方或社群維護的 **n8n（含 PostgreSQL）** 模板。
-  * *提示*：建議選擇附帶 **PostgreSQL 資料庫** 的模板，避免重啟時資料遺失，也利於日後流量擴充。
-- [ ] 檢查環境變數（Variables）：
-  * `N8N_ENCRYPTION_KEY`：設定一組隨機長字串並**另外安全備份**（用來加密你的所有憑證）。
-  * `GENERIC_TIMEZONE` 與 `TZ`：設為 `Asia/Taipei`（確保排程發文使用台灣時間）。
-  * `WEBHOOK_URL`：填入 Railway 配發給你的公開 `https://...up.railway.app` 網址（Meta Webhook 必須是 HTTPS）。
-- [ ] 部署完成後打開公開網址，建立你的 n8n 管理員帳號與強密碼。
-- [ ] **設定費用警示**：在 Railway Billing 設定每月帳單上限提醒（例如 \$10 美元），避免寫錯無窮迴圈意外燒費。
+- [ ] 用 GitHub 帳號登入 [Railway](https://railway.com/)。
+- [ ] **New Project → Deploy a Template**，選擇附 **PostgreSQL** 的 n8n 模板（避免重啟後資料遺失）。
+- [ ] 設定環境變數：
+  * `N8N_ENCRYPTION_KEY`：隨機長字串，**另外備份在密碼管理器**，遺失後所有已存的帳號授權都無法解開。
+  * `GENERIC_TIMEZONE` 與 `TZ`：`Asia/Taipei`。
+  * `WEBHOOK_URL`：Railway 配發的 `https://...up.railway.app` 網址。
+- [ ] 開啟網址建立 n8n 管理員帳號，使用強密碼並**啟用兩步驟驗證（2FA）**。
+- [ ] 在 Railway Billing 設定**用量上限與通知**，避免流程寫錯無窮迴圈燒錢。
 
-### 定期備份建議
-- [ ] 建立一條 n8n 備份工作流（每週一次），自動將所有 Workflow JSON 匯出並存到你的 Google Drive 或**私密** GitHub Repo（僅備份流程結構，不含 Credentials 密鑰）。
+### 備份
+- [ ] 建一條每週執行的流程，把所有 Workflow JSON 匯出到 Google Drive 或**私人** GitHub repo（不含 Credentials）。
 
 ---
 
-## 二、讓電腦版 Claude Desktop 透過 MCP 直接修改 n8n 流程
+## 三、讓 Claude Desktop 透過 MCP 修改 n8n 流程
 
-接上後，你不需要自己慢慢拉節點，直接對 Claude Desktop 講白話就能建新流程、改邏輯、看失敗 Log 修 Bug。
+接上後可以用白話請 Claude 新增流程、改節點參數、讀執行紀錄找錯誤。
 
-### 步驟 1：在 n8n 端開啟 API / MCP 權限
-- [ ] 登入你的 Railway n8n 後台。
-- [ ] 路徑 A（n8n 原生 Instance-level MCP）：前往 **Settings → Instance-level MCP**（依版本可能位於 Connectors），啟用 MCP 存取並取得 MCP Endpoint URL 與驗證憑證；在需要讓 Claude 操作的 Workflow 右上角選單開啟 **Available in MCP**。
-- [ ] 路徑 B（使用 n8n REST API ＋ 開源 `n8n-mcp`）：前往 **Settings → n8n API** 建立一組 **API Key**（複製並妥善保存），搭配開源 `n8n-mcp` Server 可進行更完整的 Workflow 建立、更新與 Execution Logs 除錯。
+> [!NOTE]
+> n8n 與 Claude Desktop 的 MCP 支援更新很快，以下設定以 n8n 官方文件與 Claude Desktop 當下版本為準。
 
-### 步驟 2：在 Windows 電腦的 Claude Desktop 加入設定
-- [ ] 打開 Claude Desktop 設定檔：
-  `%APPDATA%\Claude\claude_desktop_config.json`
-- [ ] 加入 n8n MCP Server 設定（依你採用的連接方式選擇其一）：
+### 方式 A：n8n 內建 MCP（優先嘗試）
+- [ ] 在 n8n 後台 **Settings** 找到 MCP 相關設定（依版本名稱可能不同），啟用並取得 MCP 端點網址與驗證資訊。
+- [ ] 在要讓 Claude 操作的流程開啟「可供 MCP 使用」選項。
+- [ ] 在 Claude Desktop 的 **設定 → Connectors** 新增遠端連接器，填入 n8n 的 MCP 端點網址。新版 Claude Desktop 可直接連遠端 MCP，通常**不需要**再用 `supergateway` 之類的橋接工具。
 
-**範例 A：連接 n8n 原生遠端 MCP（透過 `supergateway` 橋接）**
-```json
-{
-  "mcpServers": {
-    "n8n": {
-      "command": "npx",
-      "args": [
-        "-y",
-        "supergateway",
-        "--sse",
-        "https://你的-n8n-網址/mcp-endpoint"
-      ]
-    }
-  }
-}
-```
+### 方式 B：開源 `n8n-mcp`（需要更完整的建立與除錯功能時）
+- [ ] 在 n8n 後台 **Settings → n8n API** 建立 API Key。
+- [ ] 編輯 `%APPDATA%\Claude\claude_desktop_config.json`：
 
-**範例 B：透過 `n8n-mcp` 串接 n8n REST API（完整管理與除錯）**
 ```json
 {
   "mcpServers": {
@@ -64,33 +66,36 @@
       "args": ["-y", "n8n-mcp"],
       "env": {
         "N8N_API_URL": "https://你的-n8n-網址",
-        "N8N_API_KEY": "填入你的_N8N_API_KEY"
+        "N8N_API_KEY": "填入你的 API Key"
       }
     }
   }
 }
 ```
 
-- [ ] 重新啟動 **Claude Desktop**，確認對話框工具列已出現 n8n MCP 工具。
-- [ ] **驗收測試**：對 Claude 下指令：
-  > 「列出我現在 n8n 裡的所有工作流，並幫我建立一個名為 `Test_Ping` 的測試 Webhook 工作流。」
+> [!CAUTION]
+> 這個設定檔含有 API Key，**不要**複製進這個 repo。
 
-> 🔐 **分工原則**：流程節點都可以叫 Claude 幫你改，但各平台（Google、IG、Notion）的 **Credentials 登入授權**請一律由你本人登入 n8n 網頁手動綁定一次，確保資安。
+### 驗收
+- [ ] 重新啟動 Claude Desktop，確認 n8n 工具已出現。
+- [ ] 請 Claude：「列出我 n8n 裡的所有流程，並建立一個叫 `Test_Ping` 的測試 Webhook 流程。」
+
+> [!TIP]
+> 流程節點可以交給 Claude 改，但 Google、Instagram、Threads 等**帳號授權**一律由你本人登入 n8n 網頁手動綁定。
 
 ---
 
-## 三、設定手機版 Meta Muse（品牌看板 Space ＋ 遠端遙控 n8n）
+## 四、手機遠端操作（取代原 Meta Muse 規劃）
 
-Meta Muse 不適合拿來當伺服器，但它非常適合當你的**隨身創意雷達與遙控器**。
+> [!WARNING]
+> 原企劃使用「Meta Muse」的 Space、Custom Connector 等功能，⚠️ **無法確認該產品與這些功能存在**，因此暫不採用。若你確認有這個 App 且功能屬實，可再補回。
 
-### 步驟 1：建立「GinGen_chuchu 品牌總控室」Space
-- [ ] 打開手機 Meta Muse App，下達指令建立專屬 Space：
-  > 「幫我建立一個名為『GinGen_chuchu 品牌總控室』的空間（Space），分成三個區塊：1. Threads 台灣寵物圈熱門話題與靈感收集、2. 每週貼文與貼圖點子清單、3. 品牌待辦進度追蹤。」
-- [ ] 檢查隱私設定：將敏感操作權限設為「一律詢問」，並視個人需求關閉模型訓練資料共享。
+替代方案（擇一即可）：
 
-### 步驟 2：透過 Custom Connector（自訂連接器）或 Webhook 遙控 n8n
-- [ ] 先在 n8n 建立 1～3 個常用的 **Webhook 觸發工作流**（例如：`新增貼文靈感到審稿表`、`查詢本週 IG 互動與庫存摘要`），並加上 Header Secret 驗證（避免陌生人亂打你的網址）。
-- [ ] 在 Meta Muse 對話框中，使用自然語言建立自訂連接器（Custom Connector）：
-  > 「幫我建立一個使用 Streamable HTTP 的自訂連接器，名稱叫 `GinGen_n8n`，連到我的 n8n MCP / Webhook 端點 `https://你的-n8n-網址/...`。」
-- [ ] 當 Muse 跳出**安全憑證輸入視窗（Secure Credential Store）**時，再填入你的 API Key 或 Webhook Secret（切勿直接把密鑰打在一般聊天訊息裡）。
-- [ ] **驗收測試**：在手機 Muse 輸入「把這個靈感寫進我的 n8n 審稿表：鼠鼠今天為了搶葵花籽翻跟斗」，確認資料成功出現在 Notion / Google Sheets 中。
+| 方案 | 做法 | 適合用途 |
+| :--- | :--- | :--- |
+| **手機瀏覽器開 n8n** | 直接登入 n8n 網頁版 | 查執行紀錄、手動執行流程 |
+| **Telegram Bot** | n8n 建一條 Telegram Trigger 流程，傳訊息給 Bot 就觸發 | 隨手把靈感寫進審稿表、查本週數據 |
+| **Google 表單** | 表單送出 → n8n 讀取新回應 | 不想裝 App，用手機填表單就好 |
+
+- [ ] 所有對外的 Webhook 都要加上驗證（Header Secret 或 Telegram 只接受你自己的 chat ID），避免陌生人觸發。

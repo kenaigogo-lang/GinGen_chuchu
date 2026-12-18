@@ -24,3 +24,21 @@ Thumbs.db
 # Generated sticker outputs & large temp files
 sticker-pipeline/output/
 *.zip
+
+# 私人素材（不進公開 repo）
+assets/raw-photos/
+assets/character-sheet/source/
+*.psd
+*.clip
+*.procreate
+*.kra
+
+# n8n 流程備份與設定（可能含網址與設定，請放私人 repo）
+n8n-workflows/
+claude_desktop_config.json
+
+# 訂單、帳本與個資
+orders/
+data/private/
+*.csv
+!sticker-pipeline/stickers.csv
